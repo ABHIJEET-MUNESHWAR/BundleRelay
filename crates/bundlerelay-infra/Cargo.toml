@@ -1,0 +1,23 @@
+[package]
+name = "bundlerelay-infra"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "Apache-2.0"
+authors = ["Abhijeet Ashok Muneshwar <openingknots@gmail.com>"]
+description = "In-memory and simulated adapters (repository, event bus, simulator, block engine) for BundleRelay."
+repository = "https://github.com/ABHIJEET-MUNESHWAR/BundleRelay"
+
+[dependencies]
+bundlerelay-types = { workspace = true }
+bundlerelay-core = { workspace = true }
+async-trait = { workspace = true }
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+futures = { workspace = true }
+parking_lot = { workspace = true }
+chrono = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

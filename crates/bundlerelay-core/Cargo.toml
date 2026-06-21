@@ -1,0 +1,25 @@
+[package]
+name = "bundlerelay-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Domain core for BundleRelay: the RelayEngine orchestrator, ports, events, and the validate→rate-limit→breaker→simulate→forward pipeline."
+
+[dependencies]
+bundlerelay-types = { workspace = true }
+bundlerelay-resilience = { workspace = true }
+async-trait = { workspace = true }
+tokio = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true }
+chrono = { workspace = true }
+thiserror = { workspace = true }
+metrics = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+mockall = { workspace = true }
+tokio = { workspace = true }

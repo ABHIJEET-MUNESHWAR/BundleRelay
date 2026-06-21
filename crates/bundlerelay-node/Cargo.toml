@@ -1,0 +1,46 @@
+[package]
+name = "bundlerelay-node"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "Apache-2.0"
+authors = ["Abhijeet Ashok Muneshwar <openingknots@gmail.com>"]
+description = "Composition root + CLI for BundleRelay: axum + async-graphql HTTP/WS server and a synthetic load generator."
+repository = "https://github.com/ABHIJEET-MUNESHWAR/BundleRelay"
+
+[lib]
+name = "bundlerelay_node"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bundlerelay-node"
+path = "src/main.rs"
+
+[dependencies]
+bundlerelay-types = { workspace = true }
+bundlerelay-core = { workspace = true }
+bundlerelay-infra = { workspace = true }
+bundlerelay-api = { workspace = true }
+
+axum = { workspace = true }
+async-graphql = { workspace = true }
+async-graphql-axum = { workspace = true }
+tower-http = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+metrics = { workspace = true }
+metrics-exporter-prometheus = { workspace = true }
+clap = { workspace = true }
+chrono = { workspace = true }
+dotenvy = { workspace = true }
+anyhow = { workspace = true }
+tokio = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tower = { workspace = true }
+criterion = { workspace = true }
+
+[[bench]]
+name = "relay_bench"
+harness = false

@@ -1,0 +1,136 @@
+{
+  "info": {
+    "name": "BundleRelay API",
+    "description": "GraphQL (queries, submit mutation, event subscription) + operational endpoints for BundleRelay, a Jito-style MEV bundle relay. Set the `baseUrl` collection variable (default http://localhost:8080). Start the server with `bundlerelay-node serve`. Transactions are base64-encoded wire bytes (max 1232 bytes each, max 5 per bundle).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" }
+  ],
+  "item": [
+    {
+      "name": "GraphQL",
+      "item": [
+        {
+          "name": "submitBundle (mutation)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/graphql", "host": ["{{baseUrl}}"], "path": ["graphql"] },
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "mutation Submit($input: BundleInput!) {\n  submitBundle(input: $input) {\n    id\n    transactionCount\n    totalBytes\n    tipLamports\n    state\n    rejectReason\n    computeUnits\n    targetSlot\n    receivedAt\n    updatedAt\n  }\n}",
+                "variables": "{\n  \"input\": {\n    \"transactionsBase64\": [\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=\"],\n    \"tipLamports\": 50000\n  }\n}"
+              }
+            },
+            "description": "Submit an atomic bundle of base64 transactions. Runtime rejections (tip_too_low, simulation_failed, rate_limited, circuit_open, block_engine_unavailable) come back as a receipt with state=rejected and a rejectReason code; only malformed input errors."
+          }
+        },
+        {
+          "name": "recentBundles (query)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/graphql", "host": ["{{baseUrl}}"], "path": ["graphql"] },
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "query Recent($limit: Int!) {\n  apiVersion\n  breakerState\n  recentBundles(limit: $limit) {\n    id\n    tipLamports\n    state\n    rejectReason\n    computeUnits\n    targetSlot\n    receivedAt\n  }\n}",
+                "variables": "{\n  \"limit\": 20\n}"
+              }
+            }
+          }
+        },
+        {
+          "name": "topBundlesByTip (query)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/graphql", "host": ["{{baseUrl}}"], "path": ["graphql"] },
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "query Top($limit: Int!) {\n  topBundlesByTip(limit: $limit) {\n    id\n    tipLamports\n    state\n    targetSlot\n  }\n}",
+                "variables": "{\n  \"limit\": 10\n}"
+              }
+            },
+            "description": "The auction view: bundles ordered by descending tip."
+          }
+        },
+        {
+          "name": "bundle by id (query)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/graphql", "host": ["{{baseUrl}}"], "path": ["graphql"] },
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "query Bundle($id: String!) {\n  bundle(id: $id) {\n    id\n    state\n    rejectReason\n    computeUnits\n    targetSlot\n    receivedAt\n    updatedAt\n  }\n}",
+                "variables": "{\n  \"id\": \"00000000-0000-0000-0000-000000000000\"\n}"
+              }
+            }
+          }
+        },
+        {
+          "name": "relayStats (query)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/graphql", "host": ["{{baseUrl}}"], "path": ["graphql"] },
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "query {\n  relayStats {\n    received\n    simulated\n    forwarded\n    landed\n    rejected\n    acceptanceRate\n  }\n  breakerState\n}",
+                "variables": "{}"
+              }
+            }
+          }
+        },
+        {
+          "name": "bundleEvents (subscription, WS)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/graphql/ws", "host": ["{{baseUrl}}"], "path": ["graphql", "ws"] },
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "subscription {\n  bundleEvents {\n    kind\n    bundleId\n    tipLamports\n    transactionCount\n    computeUnits\n    slot\n    rejectReason\n    at\n  }\n}",
+                "variables": "{}"
+              }
+            },
+            "description": "GraphQL subscription over WebSocket at /graphql/ws (graphql-transport-ws). Observe received → simulated → forwarded / rejected events live while bundles flow through the relay."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Operational",
+      "item": [
+        {
+          "name": "GET /health/live",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/health/live", "host": ["{{baseUrl}}"], "path": ["health", "live"] }
+          }
+        },
+        {
+          "name": "GET /health/ready",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/health/ready", "host": ["{{baseUrl}}"], "path": ["health", "ready"] }
+          }
+        },
+        {
+          "name": "GET /metrics (Prometheus)",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/metrics", "host": ["{{baseUrl}}"], "path": ["metrics"] }
+          }
+        }
+      ]
+    }
+  ]
+}

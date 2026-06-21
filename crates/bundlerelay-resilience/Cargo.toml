@@ -1,0 +1,17 @@
+[package]
+name = "bundlerelay-resilience"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Resilience primitives for BundleRelay: timeouts, retry with exponential backoff, a circuit breaker, and a token-bucket rate limiter."
+
+[dependencies]
+tokio = { workspace = true }
+parking_lot = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
