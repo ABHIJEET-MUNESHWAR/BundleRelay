@@ -14,6 +14,30 @@ and fast-failing when it is down is exactly the relay's job.
 
 ---
 
+## Table of Contents
+
+- [Why this exists](#why-this-exists)
+- [Architecture](#architecture)
+  - [The pipeline (`RelayEngine::submit`)](#the-pipeline-relayenginesubmit)
+  - [Component details](#component-details)
+  - [Architecture flows](#architecture-flows)
+- [Quick start](#quick-start)
+- [GraphQL API](#graphql-api)
+  - [Submit a bundle](#submit-a-bundle)
+  - [Read models (CQRS read side)](#read-models-cqrs-read-side)
+  - [Live events (subscription over WebSocket `/graphql/ws`)](#live-events-subscription-over-websocket-graphqlws)
+- [Resilience model](#resilience-model)
+- [Observability](#observability)
+- [Profiling & flame graph](#profiling--flame-graph)
+- [CLI](#cli)
+- [Development](#development)
+  - [Test results](#test-results)
+  - [Docker](#docker)
+- [Project status & limitations](#project-status--limitations)
+- [License](#license)
+
+---
+
 ## Why this exists
 
 On Solana, searchers submit **bundles** — atomic groups of transactions that must land
@@ -364,6 +388,40 @@ cargo bench -p bundlerelay-node        # criterion: submit_single_bundle
 - Pinned toolchain via [`rust-toolchain.toml`](rust-toolchain.toml) (1.89.0).
 - `#![forbid(unsafe_code)]` in every crate.
 - CI (`.github/workflows/ci.yml`): fmt + clippy (`-D warnings`) + test + `cargo audit`.
+
+### Test results
+
+Latest `cargo test --workspace --all-features` run (Rust 1.89.0) — **47 passed, 0 failed, 0 ignored**:
+
+| Suite | Tests | Result |
+|---|---:|:--|
+| `bundlerelay-infra` (unit) | 14 | ok |
+| `bundlerelay-resilience` (unit) | 12 | ok |
+| `bundlerelay-types` (unit) | 7 | ok |
+| `bundlerelay-core` (unit) | 5 | ok |
+| `bundlerelay-node` (unit) | 5 | ok |
+| `bundlerelay-api` (unit) | 4 | ok |
+| Doc-tests (6 crates) | 0 | ok |
+| **Total** | **47** | **ok** |
+
+<details>
+<summary>Raw <code>cargo test</code> summary</summary>
+
+```text
+   Running unittests src/lib.rs (bundlerelay_infra)
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+   Running unittests src/lib.rs (bundlerelay_resilience)
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+   Running unittests src/lib.rs (bundlerelay_types)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+   Running unittests src/lib.rs (bundlerelay_core)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+   Running unittests src/lib.rs (bundlerelay_node)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+   Running unittests src/lib.rs (bundlerelay_api)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+```
+</details>
 
 ### Docker
 
