@@ -86,6 +86,114 @@ about GraphQL, HTTP, or any concrete adapter.
 Each stage publishes a `RelayEvent`; rejections are a **normal terminal outcome** (returned
 as a receipt), not an error. `Err` from the engine is reserved for repository faults.
 
+### Component details
+
+Every component maps to a box in the diagram. Dependencies point inward
+(`node → api / infra / core → types`, with `resilience` a leaf utility); each crate carries
+`#![forbid(unsafe_code)]`.
+
+#### `bundlerelay-types` — domain model (zero I/O)
+
+| Module | Key items | Responsibility |
+|---|---|---|
+| `ids.rs` | `BundleId`, `RawTransaction`, `Lamports`, `Slot` | Validated newtypes; `RawTransaction::new` and `Lamports::new` reject empty/oversized input. |
+| `bundle.rs` | `Bundle`, `BundleReceipt`, `BundleStatus` | The atomic submit unit and its lifecycle receipt/state. |
+| `stats.rs` | `RelayStats` | Counter snapshot: received, simulated, forwarded, landed, rejected, acceptance rate. |
+| `error.rs` | `RejectReason` | The typed terminal-outcome reasons (`tip_too_low`, `rate_limited`, `circuit_open`, …). |
+
+#### `bundlerelay-resilience` — framework-free guard toolbox (leaf)
+
+| Module | Key items | Responsibility |
+|---|---|---|
+| `breaker.rs` | `CircuitBreaker` | **Headline.** closed → open → half-open; fast-fails when the block engine is unhealthy. |
+| `rate_limit.rs` | `RateLimiter` | Token-bucket inbound back-pressure on a pluggable clock. |
+| `retry.rs` | `retry`, `RetryPolicy` | Backoff retry of retryable forward faults. |
+| `timeout.rs` | `with_timeout` | Deadline wrapper for simulate and each forward attempt. |
+| `clock.rs` | `Clock`, `SystemClock` | Injectable time so every guard is testable with a manual clock. |
+
+#### `bundlerelay-core` — ports + engine (inside the hexagon)
+
+| Module | Key items | Responsibility |
+|---|---|---|
+| `ports.rs` | `BundleSimulator`, `BlockEngineClient`, `BundleRepository`, `EventSink`, `RelayEventStream`, `Clock` | The hexagonal ports the engine depends on. |
+| `engine.rs` | `RelayEngine`, `RelayDeps`, `submit`, `forward_with_resilience`, `reject` | The **hot path**: validate → rate-limit → breaker → simulate → resilient forward → publish + save. |
+| `config.rs` | `RelayConfig` | Tunables: tip floor, rate limit, timeouts, retry attempts/backoff, breaker thresholds. |
+| `events.rs` | `RelayEvent` | The fan-out event emitted on every state transition. |
+| `error.rs` | `PortError`, `CoreError` | Adapter-fault vs domain-outcome separation. |
+
+#### `bundlerelay-infra` — adapters (outside the hexagon)
+
+| Module | Key items | Responsibility |
+|---|---|---|
+| `repo.rs` | `MemoryBundleRepository` | In-memory `BundleRepository` read model (CQRS read side). |
+| `events.rs` | `BroadcastEventSink` | `tokio::broadcast` bus implementing `EventSink` + the subscription stream. |
+| `sim.rs` | `SimBundleSimulator`, `SimBlockEngine` | Deterministic simulators with `flaky` / `down` modes — the swapped-in network/validator. |
+| `clock.rs` | `SystemClock` | Wall-clock adapter. |
+
+#### `bundlerelay-api` — GraphQL surface
+
+| Module | Key items | Responsibility |
+|---|---|---|
+| `schema.rs` | schema builder | Assembles the schema; applies `limit_depth(12)` + `limit_complexity(256)`. |
+| `query.rs` | `QueryRoot` | `relayStats`, `breakerState`, `topBundlesByTip`, `recentBundles`. |
+| `mutation.rs` | `MutationRoot` | `submitBundle` — the write path. |
+| `subscription.rs` | `SubscriptionRoot` | `bundleEvents` over WebSocket. |
+| `types.rs` | DTOs | Anti-corruption layer between domain types and the wire. |
+
+#### `bundlerelay-node` — composition root (binary)
+
+| Module | Key items | Responsibility |
+|---|---|---|
+| `main.rs` | CLI entry | `serve` / `load` via `clap`. |
+| `config.rs` | node config | CLI/env → `RelayConfig`. |
+| `startup.rs` | axum wiring | HTTP + WS routes, `/metrics`, graceful shutdown. |
+| `telemetry.rs` | observability | `tracing` (text/JSON) + Prometheus recorder. |
+| `load.rs` | `load` job | Drives synthetic bundles through the engine and prints the acceptance report. |
+
+### Architecture flows
+
+**1 · Submit flow** (write — `mutation submitBundle` / `load`)
+
+```mermaid
+flowchart TD
+  B[Bundle in] --> SV[save Received]
+  SV --> T{tip at or above floor}
+  T -- no --> RJ[reject tip_too_low]
+  T -- yes --> RL{rate limit ok}
+  RL -- no --> RJ2[reject rate_limited]
+  RL -- yes --> CB{breaker closed}
+  CB -- open --> RJ3[reject circuit_open]
+  CB -- closed --> SIM[simulate with timeout]
+  SIM -- fail --> RJ4[reject sim_failed]
+  SIM -- ok --> FW[forward: retry plus breaker plus timeout]
+  FW -- fail --> RJ5[reject unavailable]
+  FW -- ok --> FD[Forwarded]
+  FD --> PUB[publish RelayEvent]
+```
+
+A bundle is persisted as `Received`, then runs the cheap tip-floor check, the **rate limiter**,
+and the **circuit breaker** (each a terminal `reject` on failure). Survivors are simulated under
+a timeout, then forwarded through `forward_with_resilience` (retry + backoff, breaker
+book-keeping, per-attempt timeout). Every transition publishes a `RelayEvent`; a rejection is a
+normal receipt, never an `Err`.
+
+**2 · Resilient forward flow** — `forward_with_resilience` wraps each block-engine call in
+`with_timeout`, retries retryable `PortError`s up to `forward_attempts` with `forward_backoff`,
+and records success/failure into the `CircuitBreaker`; once the breaker is `open`, new bundles
+fast-fail with `circuit_open` until the cooldown elapses.
+
+**3 · Subscription / fan-out flow** — `bundleEvents` subscribes to the `BroadcastEventSink`;
+every state transition is published to all WebSocket subscribers.
+
+**4 · Read-model query flow** (CQRS read side) — `relayStats`, `breakerState`,
+`topBundlesByTip`, and `recentBundles` read directly from `MemoryBundleRepository`.
+
+**5 · `load` CLI flow** (offline) — generate synthetic bundles → `engine.submit` loop →
+outcome tally → printed acceptance report (the throughput figures above). No network.
+
+**6 · Bootstrap / serve flow** — `main` → `telemetry::init` → build `RelayEngine` + schema →
+`startup` mounts HTTP + WS routes → serve until SIGINT/SIGTERM triggers graceful shutdown.
+
 ---
 
 ## Quick start
@@ -191,6 +299,43 @@ You can watch the breaker trip with the simulated `down` block engine — see th
   `…_forwarded_total`, `…_rejected_total`, `bundlerelay_graphql_requests_total`.
 - **Live subscription** for real-time inspection, plus an optional Prometheus stack:
   `docker compose --profile monitoring up`.
+
+---
+
+## Profiling & flame graph
+
+The submit hot path is profiled in-process with the [`pprof`](https://github.com/tikv/pprof-rs)
+sampling profiler wired into the criterion bench — **no `perf`, root, or kernel tuning required**
+(it works inside WSL2/containers where `perf` usually does not). A `SIGPROF` timer samples the
+call stack at 1 kHz and [`inferno`](https://github.com/jonhoo/inferno) renders the SVG.
+
+[![BundleRelay submit flame graph](docs/flamegraph.svg)](docs/flamegraph.svg)
+
+> The inline image is a snapshot — open [`docs/flamegraph.svg`](docs/flamegraph.svg) directly for
+> the interactive, zoomable version.
+
+Regenerate it any time:
+
+```bash
+cargo bench -p bundlerelay-node --bench relay_bench -- --profile-time 10 'submit_single_bundle'
+cp target/criterion/submit_single_bundle/profile/flamegraph.svg docs/flamegraph.svg
+```
+
+**Reading the graph** (single bundle submit; width = share of on-CPU samples). The stack under
+`RelayEngine::submit` traces the pipeline stages directly:
+
+- **`Bundle::new` / `BundleId::generate`** — the per-iteration bundle construction (bench setup,
+  not the engine).
+- **`RateLimiter::try_acquire`** — the inbound rate-limit stage.
+- **`with_timeout` → `forward_with_resilience`** — the timeout- and breaker-wrapped forward.
+- **`BundleRepository::save` then `update`** — the two read-model writes (`Received` then
+  `Forwarded`).
+- **`EventSink::publish`** — the `tokio::broadcast` fan-out emitted on every transition.
+- **`Clock::now`** — the rate-limiter and breaker timestamps.
+
+Because the simulators are in-process and near-free, the visible cost is the **resilience
+book-keeping plus the repo writes and broadcast** — an honest picture of where a relay spends
+CPU once the (real-world) network forward is factored out.
 
 ---
 

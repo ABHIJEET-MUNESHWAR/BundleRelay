@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use criterion::{criterion_group, criterion_main, BatchSize, Criterion};
+use pprof::criterion::{Output, PProfProfiler};
 
 use bundlerelay_core::{RelayConfig, RelayDeps, RelayEngine};
 use bundlerelay_infra::{
@@ -48,5 +49,9 @@ fn bench_submit(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, bench_submit);
+criterion_group! {
+    name = benches;
+    config = Criterion::default().with_profiler(PProfProfiler::new(1_000, Output::Flamegraph(None)));
+    targets = bench_submit
+}
 criterion_main!(benches);
